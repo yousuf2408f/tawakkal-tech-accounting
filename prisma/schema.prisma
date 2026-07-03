@@ -1,0 +1,521 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+// DATABASE_URL is configured in prisma.config.ts (.env + .env.local for dev, Netlify env for production).
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  OWNER
+  MANAGER
+  ACCOUNTANT
+  SALESPERSON
+  CASHIER
+}
+
+enum ProductCondition {
+  BRAND_NEW
+  OPEN_BOX
+  USED
+  PTA_APPROVED
+  NON_PTA
+}
+
+enum PaymentMethod {
+  CASH
+  BANK
+  CARD
+  JAZZCASH
+  EASYPAISA
+  CREDIT
+}
+
+enum PaymentStatus {
+  PAID
+  PARTIAL
+  UNPAID
+  OVERDUE
+}
+
+enum TransactionType {
+  SALE
+  PURCHASE
+  EXPENSE
+  CASH_IN
+  CASH_OUT
+  BANK_DEPOSIT
+  BANK_WITHDRAWAL
+  TRANSFER
+  RETURN
+  REFUND
+}
+
+enum ExpenseCategory {
+  SHOP_RENT
+  SALARIES
+  ELECTRICITY
+  INTERNET
+  MARKETING
+  TRANSPORTATION
+  REPAIRS
+  MISCELLANEOUS
+}
+
+enum WarrantyStatus {
+  ACTIVE
+  EXPIRED
+  CLAIMED
+  VOID
+}
+
+enum RepairStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  DELIVERED
+  CANCELLED
+}
+
+enum NotificationType {
+  LOW_STOCK
+  WARRANTY_EXPIRY
+  DUE_PAYMENT
+  SUPPLIER_PAYMENT
+  DAILY_CLOSING
+  MONTHLY_REPORT
+  SYSTEM
+}
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  password      String
+  role          UserRole  @default(SALESPERSON)
+  phone         String?
+  avatar        String?
+  twoFactorEnabled Boolean @default(false)
+  twoFactorSecret String?
+  isActive      Boolean   @default(true)
+  lastLogin     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  sales         Sale[]
+  purchases     Purchase[]
+  expenses      Expense[]
+  journalEntries JournalEntry[]
+  auditLogs     AuditLog[]
+  repairs       Repair[]
+  notifications Notification[]
+  accounts      Account[]
+  sessions      Session[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Customer {
+  id                String   @id @default(cuid())
+  name              String
+  phone             String   @unique
+  email             String?
+  cnic              String?
+  address           String?
+  totalPurchases    Decimal  @default(0) @db.Decimal(12, 2)
+  outstandingBalance Decimal @default(0) @db.Decimal(12, 2)
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  sales             Sale[]
+  warranties        Warranty[]
+  repairs           Repair[]
+  ledgerEntries     CustomerLedger[]
+}
+
+model Supplier {
+  id                String   @id @default(cuid())
+  name              String
+  phone             String
+  email             String?
+  address           String?
+  contactPerson     String?
+  outstandingBalance Decimal @default(0) @db.Decimal(12, 2)
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  products          Product[]
+  purchases         Purchase[]
+  ledgerEntries     SupplierLedger[]
+}
+
+model Product {
+  id              String           @id @default(cuid())
+  brand           String
+  model           String
+  variant         String?
+  storage         String?
+  ram             String?
+  color           String?
+  imei            String?          @unique
+  serialNumber    String?
+  condition       ProductCondition @default(BRAND_NEW)
+  batteryHealth   Int?
+  purchasePrice   Decimal          @db.Decimal(12, 2)
+  sellingPrice    Decimal          @db.Decimal(12, 2)
+  quantity        Int              @default(0)
+  lowStockThreshold Int            @default(2)
+  images          String[]
+  warranty        String?
+  accessories     String[]
+  notes           String?
+  barcode         String?          @unique
+  purchaseDate    DateTime?
+  isDeleted       Boolean          @default(false)
+  supplierId      String?
+  supplier        Supplier?        @relation(fields: [supplierId], references: [id])
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  saleItems       SaleItem[]
+  purchaseItems   PurchaseItem[]
+  inventoryHistory InventoryHistory[]
+}
+
+model InventoryHistory {
+  id          String   @id @default(cuid())
+  productId   String
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  action      String
+  quantity    Int
+  previousQty Int
+  newQty      Int
+  notes       String?
+  createdAt   DateTime @default(now())
+}
+
+model Sale {
+  id              String        @id @default(cuid())
+  invoiceNumber   String        @unique
+  customerId      String?
+  customer        Customer?     @relation(fields: [customerId], references: [id])
+  userId          String
+  user            User          @relation(fields: [userId], references: [id])
+  subtotal        Decimal       @db.Decimal(12, 2)
+  discount        Decimal       @default(0) @db.Decimal(12, 2)
+  tax             Decimal       @default(0) @db.Decimal(12, 2)
+  total           Decimal       @db.Decimal(12, 2)
+  paidAmount      Decimal       @default(0) @db.Decimal(12, 2)
+  dueAmount       Decimal       @default(0) @db.Decimal(12, 2)
+  paymentMethod   PaymentMethod @default(CASH)
+  paymentStatus   PaymentStatus @default(PAID)
+  notes           String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  items           SaleItem[]
+  payments        Payment[]
+  installments    Installment[]
+  returns         SaleReturn[]
+  warranties      Warranty[]
+  ledgerEntries   CustomerLedger[]
+}
+
+model SaleItem {
+  id          String  @id @default(cuid())
+  saleId      String
+  sale        Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product @relation(fields: [productId], references: [id])
+  quantity    Int     @default(1)
+  unitPrice   Decimal @db.Decimal(12, 2)
+  discount    Decimal @default(0) @db.Decimal(12, 2)
+  total       Decimal @db.Decimal(12, 2)
+}
+
+model Payment {
+  id            String        @id @default(cuid())
+  saleId        String?
+  sale          Sale?         @relation(fields: [saleId], references: [id])
+  purchaseId    String?
+  purchase      Purchase?     @relation(fields: [purchaseId], references: [id])
+  amount        Decimal       @db.Decimal(12, 2)
+  paymentMethod PaymentMethod
+  reference     String?
+  notes         String?
+  createdAt     DateTime      @default(now())
+}
+
+model Installment {
+  id          String        @id @default(cuid())
+  saleId      String
+  sale        Sale          @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  amount      Decimal       @db.Decimal(12, 2)
+  dueDate     DateTime
+  paidDate    DateTime?
+  status      PaymentStatus @default(UNPAID)
+  createdAt   DateTime      @default(now())
+}
+
+model SaleReturn {
+  id          String   @id @default(cuid())
+  saleId      String
+  sale        Sale     @relation(fields: [saleId], references: [id])
+  reason      String
+  refundAmount Decimal @db.Decimal(12, 2)
+  createdAt   DateTime @default(now())
+}
+
+model Purchase {
+  id              String        @id @default(cuid())
+  invoiceNumber   String        @unique
+  supplierId      String
+  supplier        Supplier      @relation(fields: [supplierId], references: [id])
+  userId          String
+  user            User          @relation(fields: [userId], references: [id])
+  subtotal        Decimal       @db.Decimal(12, 2)
+  tax             Decimal       @default(0) @db.Decimal(12, 2)
+  total           Decimal       @db.Decimal(12, 2)
+  paidAmount      Decimal       @default(0) @db.Decimal(12, 2)
+  dueAmount       Decimal       @default(0) @db.Decimal(12, 2)
+  paymentStatus   PaymentStatus @default(UNPAID)
+  notes           String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  items           PurchaseItem[]
+  payments        Payment[]
+  returns         PurchaseReturn[]
+  ledgerEntries   SupplierLedger[]
+}
+
+model PurchaseItem {
+  id          String   @id @default(cuid())
+  purchaseId  String
+  purchase    Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product  @relation(fields: [productId], references: [id])
+  quantity    Int      @default(1)
+  unitPrice   Decimal  @db.Decimal(12, 2)
+  total       Decimal  @db.Decimal(12, 2)
+  imei        String?
+}
+
+model PurchaseReturn {
+  id          String   @id @default(cuid())
+  purchaseId  String
+  purchase    Purchase @relation(fields: [purchaseId], references: [id])
+  reason      String
+  refundAmount Decimal @db.Decimal(12, 2)
+  createdAt   DateTime @default(now())
+}
+
+model CustomerLedger {
+  id          String   @id @default(cuid())
+  customerId  String
+  customer    Customer @relation(fields: [customerId], references: [id])
+  saleId      String?
+  sale        Sale?    @relation(fields: [saleId], references: [id])
+  debit       Decimal  @default(0) @db.Decimal(12, 2)
+  credit      Decimal  @default(0) @db.Decimal(12, 2)
+  balance     Decimal  @db.Decimal(12, 2)
+  description String
+  createdAt   DateTime @default(now())
+}
+
+model SupplierLedger {
+  id          String   @id @default(cuid())
+  supplierId  String
+  supplier    Supplier @relation(fields: [supplierId], references: [id])
+  purchaseId  String?
+  purchase    Purchase? @relation(fields: [purchaseId], references: [id])
+  debit       Decimal  @default(0) @db.Decimal(12, 2)
+  credit      Decimal  @default(0) @db.Decimal(12, 2)
+  balance     Decimal  @db.Decimal(12, 2)
+  description String
+  createdAt   DateTime @default(now())
+}
+
+model Expense {
+  id          String          @id @default(cuid())
+  category    ExpenseCategory
+  amount      Decimal         @db.Decimal(12, 2)
+  description String
+  paymentMethod PaymentMethod @default(CASH)
+  userId      String
+  user        User            @relation(fields: [userId], references: [id])
+  date        DateTime        @default(now())
+  createdAt   DateTime        @default(now())
+}
+
+model LedgerAccount {
+  id          String      @id @default(cuid())
+  code        String      @unique
+  name        String
+  type        AccountType
+  parentId    String?
+  parent      LedgerAccount?    @relation("AccountHierarchy", fields: [parentId], references: [id])
+  children    LedgerAccount[]   @relation("AccountHierarchy")
+  balance     Decimal     @default(0) @db.Decimal(12, 2)
+  isActive    Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+
+  journalLines JournalLine[]
+}
+
+model JournalEntry {
+  id          String   @id @default(cuid())
+  entryNumber String   @unique
+  date        DateTime @default(now())
+  description String
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  createdAt   DateTime @default(now())
+
+  lines       JournalLine[]
+}
+
+model JournalLine {
+  id            String       @id @default(cuid())
+  journalEntryId String
+  journalEntry  JournalEntry @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
+  accountId     String
+  account       LedgerAccount @relation(fields: [accountId], references: [id])
+  debit         Decimal      @default(0) @db.Decimal(12, 2)
+  credit        Decimal      @default(0) @db.Decimal(12, 2)
+  description   String?
+}
+
+model CashTransaction {
+  id          String          @id @default(cuid())
+  type        TransactionType
+  amount      Decimal         @db.Decimal(12, 2)
+  description String
+  reference   String?
+  balance     Decimal         @db.Decimal(12, 2)
+  createdAt   DateTime        @default(now())
+}
+
+model BankTransaction {
+  id          String          @id @default(cuid())
+  type        TransactionType
+  amount      Decimal         @db.Decimal(12, 2)
+  description String
+  reference   String?
+  balance     Decimal         @db.Decimal(12, 2)
+  bankName    String?
+  createdAt   DateTime        @default(now())
+}
+
+model Warranty {
+  id          String         @id @default(cuid())
+  saleId      String
+  sale        Sale           @relation(fields: [saleId], references: [id])
+  customerId  String
+  customer    Customer       @relation(fields: [customerId], references: [id])
+  imei        String
+  device      String
+  startDate   DateTime       @default(now())
+  expiryDate  DateTime
+  status      WarrantyStatus @default(ACTIVE)
+  notes       String?
+  createdAt   DateTime       @default(now())
+}
+
+model Repair {
+  id            String       @id @default(cuid())
+  customerId    String
+  customer      Customer     @relation(fields: [customerId], references: [id])
+  device        String
+  imei          String?
+  issue         String
+  technicianId  String?
+  technician    User?        @relation(fields: [technicianId], references: [id])
+  repairCost    Decimal      @default(0) @db.Decimal(12, 2)
+  partsUsed     String[]
+  status        RepairStatus @default(PENDING)
+  deliveryDate  DateTime?
+  notes         String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String?
+  user      User?            @relation(fields: [userId], references: [id])
+  type      NotificationType
+  title     String
+  message   String
+  isRead    Boolean          @default(false)
+  link      String?
+  createdAt DateTime         @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  action    String
+  entity    String
+  entityId  String?
+  details   String?
+  ipAddress String?
+  createdAt DateTime @default(now())
+}
+
+model Backup {
+  id        String   @id @default(cuid())
+  filename  String
+  size      Int
+  createdBy String
+  createdAt DateTime @default(now())
+}

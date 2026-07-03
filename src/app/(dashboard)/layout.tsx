@@ -1,0 +1,12 @@
+import { DashboardLayout } from "@/components/layout/dashboard-layout";
+import { auth } from "@/auth";
+import { redirect } from "next/navigation";
+
+export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  const session = await auth();
+  if (!session?.user) {
+    redirect("/login");
+  }
+
+  return <DashboardLayout>{children}</DashboardLayout>;
+}
